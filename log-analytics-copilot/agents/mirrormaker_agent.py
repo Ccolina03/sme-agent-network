@@ -419,18 +419,31 @@ class MirrorMakerAgent(SMEAgentBase):
     ) -> list[ImpactSignal]:
         """Declare what the proposed fix would affect, without naming teams.
 
-        This agent knows MirrorMaker. It does not know which teams own group
-        metadata, request routing, RPC schemas, or ACLs — and it does not need
-        to. It states the consequences of the index-plus-filter design it is
-        proposing, and ``agents.discovery`` resolves each consequence to the
-        team authoritative on it.
-
-        The ``authorization`` signal is the one worth noting: nothing about a
-        replication latency bug suggests a security review. It appears here
-        because the *fix* creates a new read path over which groups consume a
-        topic, and this agent can recognize that consequence without knowing
-        that a security team exists or what it would say.
+        Ticket prose/labels drive signals for any MM2 ticket. The worked
+        group-discovery scenario still emits the full six-signal blast radius
+        when the ticket (or investigation) matches that case.
         """
+        from agents.signal_inference import (
+            infer_signals_from_ticket,
+            looks_like_group_discovery,
+            merge_signals,
+        )
+
+        inferred = infer_signals_from_ticket(ticket)
+        if looks_like_group_discovery(ticket) and "trace" in investigation:
+            return merge_signals(inferred, self._group_discovery_signals(investigation))
+        if inferred:
+            return inferred
+        # Investigation ran the canned group-discovery tools (unit tests /
+        # demo stubs with thin ticket text) — keep the known blast radius.
+        if "trace" in investigation and "latency" in investigation:
+            return self._group_discovery_signals(investigation)
+        return inferred
+
+    def _group_discovery_signals(
+        self, investigation: dict[str, Any]
+    ) -> list[ImpactSignal]:
+        """Impact signals for the ListGroups reverse-index design."""
         trace = investigation["trace"]
         latency = investigation["latency"]
         matched = trace["phases"][2]["groups_matched"]

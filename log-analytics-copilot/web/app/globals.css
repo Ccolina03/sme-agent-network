@@ -554,6 +554,22 @@ a { color: var(--accent); }
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
+.drow.dim { opacity: 0.72; }
+.org-roster section + section { margin-top: 18px; }
+.org-h {
+  margin: 0 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 700;
+}
+.org-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--faint);
+  line-height: 1.4;
+}
 .badge {
   height: 22px;
   display: flex;

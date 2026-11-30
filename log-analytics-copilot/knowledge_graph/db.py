@@ -65,7 +65,12 @@ def get_connection(path: str | None = None) -> Any:
 
     # sqlite3 backend (default)
     sqlite_path = path or _SQLITE_PATH
-    conn = sqlite3.connect(sqlite_path)
+    # :memory: is a new empty DB per connect(); use a shared URI so bootstrap
+    # and query see the same graph inside one process.
+    if sqlite_path == ":memory:":
+        conn = sqlite3.connect("file:sme_kg?mode=memory&cache=shared", uri=True)
+    else:
+        conn = sqlite3.connect(sqlite_path)
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 

@@ -1,5 +1,6 @@
 import {
   LIVE_AGENTS,
+  ALL_TEAMS,
   agentColor,
   agentName,
   agentShort,
@@ -350,6 +351,39 @@ export function consultedFrom(events: TraceEvent[]): TraceEvent[] {
   return events.filter(
     (e) => e.kind === "peer_decision" && e.data.consult === true,
   );
+}
+
+export type RosterBucket = {
+  id: string;
+  status: "owner" | "talked" | "not_talked";
+  reason: string;
+};
+
+/** Full org roster: owner, talked-to, and not-talked-to (skipped) Kafka teams. */
+export function orgRoster(events: TraceEvent[]): RosterBucket[] {
+  const owner =
+    events.find((e) => e.kind === "ticket")?.agent || "mirrormaker";
+  const byId = new Map<string, TraceEvent>();
+  for (const e of events) {
+    if (e.kind === "peer_decision" && e.to_agent) byId.set(e.to_agent, e);
+  }
+
+  return ALL_TEAMS.filter((id) => id !== owner).map((id) => {
+    const e = byId.get(id);
+    if (e?.data.consult) {
+      return { id, status: "talked" as const, reason: e.detail || e.title };
+    }
+    if (e && e.data.consult === false) {
+      return { id, status: "not_talked" as const, reason: e.detail || e.title };
+    }
+    return {
+      id,
+      status: "not_talked" as const,
+      reason: events.some((x) => x.kind === "peer_decision")
+        ? "Not involved on this ticket"
+        : "Waiting on discovery",
+    };
+  });
 }
 
 export function currentHop(events: TraceEvent[]): Packet | null {

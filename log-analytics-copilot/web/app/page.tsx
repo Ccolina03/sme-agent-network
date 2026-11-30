@@ -18,6 +18,7 @@ import {
   interactionLog,
   meshLinks,
   nowCopy,
+  orgRoster,
   skippedFrom,
   thoughtFrom,
 } from "@/lib/sim";
@@ -26,6 +27,7 @@ import Splash from "@/components/Splash";
 import JiraTicket from "@/components/JiraTicket";
 import Spotlight from "@/components/Spotlight";
 import Finale from "@/components/Finale";
+import OrgRoster from "@/components/OrgRoster";
 import BeatCaption, {
   BEAT_MS,
   beatForEvent,
@@ -149,6 +151,7 @@ export default function Page() {
   const spotTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoDemo = useRef(false);
   const musicRef = useRef<HTMLAudioElement | null>(null);
+  const openedTeams = useRef(false);
 
   const stopMusic = () => {
     const a = musicRef.current;
@@ -193,6 +196,18 @@ export default function Page() {
   const traffic = useMemo(() => interactionLog(events), [events]);
   const skips = skippedFrom(events);
   const consults = consultedFrom(events);
+  const roster = useMemo(() => orgRoster(events), [events]);
+  const ownerId =
+    events.find((e) => e.kind === "ticket")?.agent || "mirrormaker";
+
+  // Open Teams once when discovery lands so "Not talked to" is visible
+  useEffect(() => {
+    if (openedTeams.current) return;
+    if (skips.length + consults.length > 0) {
+      openedTeams.current = true;
+      setLeft(true);
+    }
+  }, [skips.length, consults.length]);
   const liveSeq = traffic.at(-1)?.seq;
   const activeSeq = selectedEvent ?? liveSeq;
   const sel = events.find((e) => e.seq === activeSeq) ?? events.at(-1);
@@ -252,6 +267,7 @@ export default function Page() {
     setSpotlightHold(false);
     setBeat(null);
     setDemoMode(false);
+    openedTeams.current = false;
   };
 
   const runLive = async () => {
@@ -453,41 +469,13 @@ export default function Page() {
         {left && (
           <aside className="dock left">
             <header>
-              Directory
+              Kafka teams
               <button className="btn ghost" onClick={() => setLeft(false)}>
                 Hide
               </button>
             </header>
             <div className="body">
-              {consults.length === 0 && skips.length === 0 && (
-                <p className="empty">
-                  After investigation, this lists who was pulled in and who was skipped — with the reason.
-                </p>
-              )}
-              {consults.map((e) => (
-                <div className="drow" key={`c-${e.seq}`}>
-                  <div className="badge" style={{ background: agentColor(e.to_agent) }}>
-                    {agentShort(e.to_agent)}
-                  </div>
-                  <div>
-                    <div className="name">{e.to_agent}</div>
-                    <div className="why">{e.detail}</div>
-                  </div>
-                  <div className="pill">consult</div>
-                </div>
-              ))}
-              {skips.map((e) => (
-                <div className="drow" key={`s-${e.seq}`}>
-                  <div className="badge" style={{ background: agentColor(e.to_agent) }}>
-                    {agentShort(e.to_agent)}
-                  </div>
-                  <div>
-                    <div className="name">{e.to_agent}</div>
-                    <div className="why">{e.detail}</div>
-                  </div>
-                  <div className="pill skip">skip</div>
-                </div>
-              ))}
+              <OrgRoster ownerId={ownerId} roster={roster} />
             </div>
           </aside>
         )}
@@ -594,7 +582,7 @@ export default function Page() {
             </button>
           )}
           <button className={`toggle ${left ? "on" : ""}`} onClick={() => setLeft((v) => !v)}>
-            Directory
+            Teams
           </button>
           <button className={`toggle ${right ? "on" : ""}`} onClick={() => setRight((v) => !v)}>
             Traffic{traffic.length ? ` · ${traffic.length}` : ""}

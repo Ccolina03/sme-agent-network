@@ -1,0 +1,5 @@
+# Runtime (API + optional gRPC mesh)
+fastapi>=0.111
+uvicorn>=0.34
+grpcio>=1.62
+protobuf>=4.25

@@ -81,6 +81,21 @@ export const LIVE_AGENTS = [
   "kafka-security",
 ] as const;
 
+/** Full Apache Kafka org directory shown in the UI (live + not talked to). */
+export const ALL_TEAMS = [
+  "mirrormaker",
+  "group-coordinator",
+  "kafka-broker",
+  "kafka-clients",
+  "kafka-security",
+  "kafka-storage",
+  "kafka-streams",
+  "kafka-connect",
+  "kafka-tools",
+] as const;
+
+export type TeamId = (typeof ALL_TEAMS)[number];
+
 export function agentColor(id: string): string {
   return AGENT_META[id]?.color ?? "#7a8499";
 }

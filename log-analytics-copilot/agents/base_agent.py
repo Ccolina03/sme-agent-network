@@ -73,7 +73,8 @@ from typing import TYPE_CHECKING, Any, Callable
 if TYPE_CHECKING:
     from llm.client import AgentLLM
 
-from agents.discovery import DiscoveryResult, discover_peers
+from agents.discovery import DiscoveryResult, apply_ownership_graph, discover_peers
+from agents.signal_inference import infer_signals_from_ticket
 from agents.trace import NullTracer, Tracer
 from proto.sme_agents import (
     DeliberationRound,
@@ -134,9 +135,8 @@ def tool(name: str) -> Callable:
 class PeerTransport:
     """Abstraction over agent-to-agent communication.
 
-    In production this would send gRPC messages.  In tests it is replaced
-    by a ``MockTransport`` or a ``DirectTransport`` that calls the peer's
-    ``consult_about()`` in-process.
+    ``DirectTransport`` — same process (tests / default demo).
+    ``GrpcTransport`` — each SME is its own process (``SME_MESH=grpc``).
     """
 
     def consult(self, peer_agent_id: str, request: ImpactRequest) -> ImpactResponse:
@@ -583,19 +583,11 @@ class SMEAgentBase:
     ) -> list[ImpactSignal]:
         """Declare the consequences of the change this agent is proposing.
 
-        This is how an agent finds its collaborators without knowing who they
-        are. Return one ``ImpactSignal`` per consequence, tagged with a concern
-        from ``discovery.CONCERNS``; the directory resolves each concern to the
-        team authoritative on it.
-
-        Name consequences, not teams. "This change adds a field to a request
-        schema" is a signal. "Ask kafka-clients" is a hardcoded peer list
-        wearing a signal's clothes — it breaks the moment the org changes shape.
-
-        Returning an empty list means the agent believes the change is entirely
-        within its own boundary, and it will deliberate with nobody.
+        Default: infer signals from ticket prose/labels so any owning team
+        can run concern-based discovery — not only MirrorMaker's demo path.
+        Subclasses override when investigation yields richer consequences.
         """
-        return []
+        return infer_signals_from_ticket(ticket)
 
     def _discover_peers(
         self, ticket: Ticket, investigation: dict[str, Any]
@@ -604,6 +596,7 @@ class SMEAgentBase:
 
         Falls back to the legacy ``_select_peers()`` hook when a subclass
         declares no signals, so agents that name peers directly keep working.
+        After directory matching, the ownership graph can add/confirm consults.
         """
         signals = self._impact_signals(ticket, investigation)
 
@@ -634,6 +627,7 @@ class SMEAgentBase:
             )
 
         result = discover_peers(signals, self_id=self.AGENT_NAME)
+        result = apply_ownership_graph(result, self_id=self.AGENT_NAME)
 
         for decision in result.decisions:
             if decision.agent_id == self.AGENT_NAME:
@@ -653,9 +647,9 @@ class SMEAgentBase:
             phase="discovery", agent=self.AGENT_NAME, kind="finding",
             title=result.summarize(),
             detail=(
-                "Teams were resolved from the consequences of the proposed change, "
-                "not from a hardcoded peer list. Skipped teams are on the record "
-                "with the reason they were left out."
+                "Teams were resolved from change consequences plus ownership-graph "
+                "lookups — not from a hardcoded peer list. Skipped teams stay on "
+                "the record with the reason they were left out."
             ),
             consulted=[d.agent_id for d in result.consulted],
             skipped=[d.agent_id for d in result.skipped if d.agent_id != self.AGENT_NAME],

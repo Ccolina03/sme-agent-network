@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import pathlib
 import queue
+import re
 import threading
 import uuid
 from typing import Any
@@ -41,6 +42,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.on_event("startup")
+def _bootstrap_kg() -> None:
+    try:
+        from knowledge_graph.bootstrap import ensure_knowledge_graph
+
+        ensure_knowledge_graph()
+    except Exception:  # noqa: BLE001 — API still works directory-only
+        pass
 
 _FIXTURE = (
     pathlib.Path(__file__).resolve().parent.parent
@@ -71,16 +82,30 @@ def _new_run(ticket: Ticket) -> dict[str, Any]:
 def _execute(run: dict[str, Any]) -> None:
     ticket_data = run["ticket"]
     ticket = Ticket.from_dict(ticket_data)
-    tracer = Tracer(ticket_id=ticket.ticket_id, title=ticket.title)
-
-    def _push(event):
-        payload = event.to_dict()
-        run["events"].append(payload)
-        run["_queue"].put(payload)
-
-    tracer.on_event(_push)
 
     try:
+        from agents.grpc_mesh import GrpcOwnerClient, mesh_mode
+
+        if mesh_mode() == "grpc":
+            # Gateway stays thin: OwnTicket RPC to the owning SME process.
+            # That process discovers peers and consults them over gRPC.
+            payload = GrpcOwnerClient().own_ticket(ticket)
+            run["finding"] = payload.get("finding")
+            run["doc"] = payload.get("doc")
+            run["events"] = list(payload.get("events") or [])
+            run["trace"] = payload.get("trace")
+            run["status"] = "done"
+            return
+
+        tracer = Tracer(ticket_id=ticket.ticket_id, title=ticket.title)
+
+        def _push(event):
+            payload = event.to_dict()
+            run["events"].append(payload)
+            run["_queue"].put(payload)
+
+        tracer.on_event(_push)
+
         network = build_network(tracer=tracer)
         owner = network.get(ticket.team)
         if owner is None:
@@ -102,7 +127,16 @@ def _execute(run: dict[str, Any]) -> None:
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "implemented": list(IMPLEMENTED)}
+    from agents.grpc_mesh import mesh_mode, peer_addresses
+
+    payload: dict[str, Any] = {
+        "status": "ok",
+        "implemented": list(IMPLEMENTED),
+        "mesh": mesh_mode(),
+    }
+    if mesh_mode() == "grpc":
+        payload["peer_addresses"] = peer_addresses()
+    return payload
 
 
 @app.get("/api/directory")
@@ -156,8 +190,42 @@ def start_demo():
     return start_ticket(raw)
 
 
-def _team_from_jira_fields(fields: dict[str, Any]) -> str:
-    """Map Jira components / labels onto an implemented SME team."""
+def _team_from_codepaths(text: str) -> str | None:
+    """If description cites a known path, resolve owner via the knowledge graph."""
+    if not text:
+        return None
+    try:
+        from knowledge_graph.bootstrap import ensure_knowledge_graph
+        from knowledge_graph.query import owning_team
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        kg = ensure_knowledge_graph()
+    except Exception:  # noqa: BLE001
+        return None
+
+    # Prefer explicit filenames / paths that look like code references.
+    candidates = re.findall(
+        r"[A-Za-z0-9_./-]+\.(?:java|scala|json)|"
+        r"(?:connect|clients|core|group-coordinator|metadata|storage|streams|tools)/[A-Za-z0-9_./-]+",
+        text,
+    )
+    for path in candidates:
+        try:
+            team = owning_team(path, conn=kg)
+        except Exception:  # noqa: BLE001
+            continue
+        if team in IMPLEMENTED:
+            return team
+    return None
+
+
+def _team_from_jira_fields(fields: dict[str, Any], description: str = "") -> str:
+    """Map Jira components / labels / cited paths onto an implemented SME team."""
+    kg_team = _team_from_codepaths(description)
+    if kg_team:
+        return kg_team
+
     labels = {str(x).lower() for x in (fields.get("labels") or [])}
     components = {
         str(c.get("name", "")).lower()
@@ -236,7 +304,7 @@ def jira_webhook(payload: dict[str, Any]):
         base = source_url.split("/rest/api/")[0]
         source_url = f"{base}/browse/{key}"
 
-    team = str(payload.get("team") or _team_from_jira_fields(fields))
+    team = str(payload.get("team") or _team_from_jira_fields(fields, description))
     labels = fields.get("labels") or payload.get("labels") or []
     if not isinstance(labels, list):
         labels = [str(labels)]

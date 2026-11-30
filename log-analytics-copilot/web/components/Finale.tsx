@@ -1,8 +1,8 @@
 "use client";
 
-import { agentColor, agentName, agentShort } from "@/lib/types";
-import { consultedFrom, skippedFrom } from "@/lib/sim";
+import { consultedFrom, orgRoster, skippedFrom } from "@/lib/sim";
 import type { TraceEvent } from "@/lib/types";
+import OrgRoster from "@/components/OrgRoster";
 
 type Props = {
   visible: boolean;
@@ -39,9 +39,10 @@ export default function Finale({
   onReplay,
 }: Props) {
   if (!visible) return null;
-  const consults = consultedFrom(events);
-  const skips = skippedFrom(events);
   const scores = scoreline(events);
+  const roster = orgRoster(events);
+  const ownerId =
+    events.find((e) => e.kind === "ticket")?.agent || "mirrormaker";
   const preview = (doc || "")
     .split("\n")
     .filter((l) => l.trim())
@@ -73,7 +74,7 @@ export default function Finale({
           </div>
           <div>
             <strong>{scores.skips}</strong>
-            <span>skipped</span>
+            <span>not talked to</span>
           </div>
           <div>
             <strong>{scores.rounds || "—"}</strong>
@@ -91,34 +92,7 @@ export default function Finale({
             <pre>{preview || "1-pager rendering…"}</pre>
           </section>
           <aside className="finale-side">
-            <section>
-              <h3>Wired in</h3>
-              {consults.map((e) => (
-                <div className="finale-row" key={`c-${e.seq}`}>
-                  <span className="badge" style={{ background: agentColor(e.to_agent) }}>
-                    {agentShort(e.to_agent)}
-                  </span>
-                  <div>
-                    <div className="name">{agentName(e.to_agent)}</div>
-                    <div className="why">{e.detail}</div>
-                  </div>
-                </div>
-              ))}
-            </section>
-            <section>
-              <h3>Skipped</h3>
-              {skips.map((e) => (
-                <div className="finale-row dim" key={`s-${e.seq}`}>
-                  <span className="badge" style={{ background: agentColor(e.to_agent) }}>
-                    {agentShort(e.to_agent)}
-                  </span>
-                  <div>
-                    <div className="name">{agentName(e.to_agent)}</div>
-                    <div className="why">{e.detail}</div>
-                  </div>
-                </div>
-              ))}
-            </section>
+            <OrgRoster ownerId={ownerId} roster={roster} />
           </aside>
         </div>
       </div>

@@ -25,12 +25,18 @@ Open http://localhost:3000 → **Watch recorded demo** (or **Run live**).
 
 ## How it works (short)
 
-1. **Jira intake** — ticket routes to the owning SME  
-2. **Discovery** — consult who owns the blast radius, skip everyone else  
+1. **Jira intake** — ticket routes to the owning SME (labels, or ownership graph when a codepath is cited)  
+2. **Discovery** — impact signals from the ticket + ownership-graph lookups; consult who owns the blast radius, skip everyone else  
 3. **Deliberation** — peers answer across the mesh  
 4. **1-pager** — decision brief with who was consulted and who was skipped  
 
-Jira webhook: `POST /api/webhooks/jira` (details in [`log-analytics-copilot/README.md`](log-analytics-copilot/README.md)).
+All nine Apache Kafka directory teams show in **Teams** (talked to vs not talked to).  
+Peers use a typed protocol — **`DirectTransport`** by default, or **gRPC** when `SME_MESH=grpc` (each SME is its own process).  
+**FastAPI** is the HTTP edge either way.
+
+```bash
+./log-analytics-copilot/scripts/run_grpc_mesh.sh   # optional multi-process mesh
+```
 
 ## API gateway
 
@@ -79,9 +85,8 @@ Next.js rewrites `/api/*` → this gateway (`web/next.config.ts`, `API_URL`).
 - Peer **SME agents** — no central orchestrator; owning agent drives the run  
 
 **Protocols & messaging**
-- Typed **`ImpactRequest` / `ImpactResponse`** protocol (`proto/`) — gRPC-shaped peer consults  
-- **`DirectTransport`** in-process today (same call shapes as a gRPC channel)  
-- **SSE / JSON** snapshots from the gateway to the UI  
+- **`DirectTransport`** (default) or **gRPC** (`SME_MESH=grpc`) for peer consults  
+- **SSE / JSON** from the FastAPI gateway to the UI  
 
 **Graphs & ownership**
 - **Knowledge graph** — team / repo / code-path ownership edges (Postgres-ready)  
@@ -103,7 +108,7 @@ Next.js rewrites `/api/*` → this gateway (`web/next.config.ts`, `API_URL`).
 - Built a **peer-to-peer SME agent mesh** (no central orchestrator) where the owning agent drives investigation, discovery, multi-round deliberation, and a design **1-pager**
 - Implemented **impact-signal discovery** that consults only blast-radius owners and **skips ~50% of peers** with recorded reasons (demo: 4 consult / 4 skip) instead of a hardcoded peer list
 - Shipped a **FastAPI API gateway** that normalizes **Jira webhooks** into tickets, routes by owning team, and exposes run traces for a **Next.js** mesh UI
-- Modeled cross-team asks as a typed **gRPC-shaped protocol** (`ImpactRequest`/`ImpactResponse`) over `DirectTransport`, with runbooks + CODEOWNERS as ownership source of truth
+- Modeled cross-team asks as a typed peer protocol (`ImpactRequest`/`ImpactResponse`) with **gRPC mesh mode** (`SME_MESH=grpc`) so each SME can run as its own process, plus ownership-graph lookups on discovery
 
 ## Project layout
 

@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package sme.peer;
+
+// Peer mesh RPCs. Payloads are JSON matching proto/sme_agents.py dataclasses
+// so the Python types stay the source of truth without duplicating every field.
+
+service SMEPeer {
+  // Agent → agent consult (ImpactRequest / ImpactResponse).
+  rpc ConsultAbout (JsonPayload) returns (JsonPayload);
+
+  // Gateway → owning SME (Ticket → Finding + optional owner-side trace events).
+  rpc OwnTicket (JsonPayload) returns (JsonPayload);
+}
+
+message JsonPayload {
+  string json = 1;
+}

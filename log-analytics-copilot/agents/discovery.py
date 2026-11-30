@@ -356,3 +356,104 @@ def _skip_reason(card: AgentCard) -> str:
         f"Consulting {card.agent_id} would cost them a review cycle and "
         f"return no signal."
     )
+
+
+# concern → must_approve rule (kept here so discovery stays the ownership seam)
+_CONCERN_APPROVAL_RULES: dict[str, str] = {
+    "wire_protocol": "protocol_change",
+    "public_java_api": "protocol_change",
+    "broker_memory": "coordinator_memory_change",
+    "authorization": "authorization_change",
+}
+
+
+def apply_ownership_graph(
+    result: DiscoveryResult,
+    *,
+    self_id: str,
+    directory: tuple[AgentCard, ...] = DIRECTORY,
+    conn: object | None = None,
+) -> DiscoveryResult:
+    """Enrich directory discovery with knowledge-graph ownership.
+
+    For each signal ``codepath``, ``owning_team`` may flip a skip → consult or
+    confirm an existing consult. ``must_approve`` rules can pull in additional
+    teams. Empty / unavailable graph → no-op (demo stays green).
+    """
+    try:
+        from knowledge_graph.bootstrap import ensure_knowledge_graph
+        from knowledge_graph.query import must_approve, owning_team
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("knowledge graph unavailable: %s", exc)
+        return result
+
+    try:
+        kg = ensure_knowledge_graph(conn)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("knowledge graph bootstrap failed; directory-only: %s", exc)
+        return result
+
+    by_id = {d.agent_id: d for d in result.decisions}
+    cards = directory_by_id(directory)
+
+    def _ensure_consult(team: str, reason: str, codepath: str = "") -> None:
+        if team == self_id or team not in by_id:
+            return
+        card = cards.get(team)
+        existing = by_id[team]
+        if existing.consult:
+            if codepath and not existing.codepath:
+                existing.codepath = codepath
+            if "ownership graph" not in existing.reason:
+                existing.reason = f"{existing.reason} Confirmed via ownership graph."
+            return
+        by_id[team] = PeerDecision(
+            agent_id=team,
+            consult=True,
+            reason=reason,
+            matched_concerns=list(existing.matched_concerns),
+            codepath=codepath or (card.owns[0] if card and card.owns else ""),
+            reachable=card.implemented if card else existing.reachable,
+        )
+
+    for sig in result.signals:
+        if sig.codepath:
+            try:
+                team = owning_team(sig.codepath, conn=kg)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("owning_team(%s) failed: %s", sig.codepath, exc)
+                team = None
+            if team:
+                _ensure_consult(
+                    team,
+                    reason=(
+                        f"Ownership graph: {team} owns {sig.codepath} "
+                        f"(concern={sig.concern})."
+                    ),
+                    codepath=sig.codepath,
+                )
+
+        rule = _CONCERN_APPROVAL_RULES.get(sig.concern)
+        if not rule:
+            continue
+        try:
+            approvers = must_approve(rule, conn=kg)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("must_approve(%s) failed: %s", rule, exc)
+            continue
+        for team in approvers:
+            _ensure_consult(
+                team,
+                reason=f"Ownership graph: must_approve({rule}).",
+                codepath=sig.codepath,
+            )
+
+    result.decisions = [by_id[c.agent_id] for c in directory if c.agent_id in by_id]
+    # Preserve any decisions for teams not in directory (shouldn't happen)
+    for agent_id, decision in by_id.items():
+        if agent_id not in {c.agent_id for c in directory}:
+            result.decisions.append(decision)
+
+    logger.info("[%s] after ownership graph: %s", self_id, result.summarize())
+    return result
+
