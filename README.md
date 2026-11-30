@@ -100,7 +100,7 @@ Next.js rewrites `/api/*` → this gateway (`web/next.config.ts`, `API_URL`).
 **Domain**
 - Apache **Kafka** SME teams (MirrorMaker, Group Coordinator, Broker, Clients, Security, …)  
 
-## Highlights (resume-ready)
+## Highlights
 
 - Built a **peer-to-peer SME agent mesh** (no central orchestrator) where the owning agent drives investigation, discovery, multi-round deliberation, and a design **1-pager**
 - Implemented **impact-signal discovery** that consults only blast-radius owners and **skips ~50% of peers** with recorded reasons (demo: 4 consult / 4 skip) instead of a hardcoded peer list
