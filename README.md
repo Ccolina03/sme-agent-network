@@ -8,7 +8,7 @@ Specialized engineering agents that pick up a ticket, figure out which teams are
 
 ## Demo
 
-**[▶ Watch the demo (video)](https://github.com/Ccolina03/sme-agent-network/blob/main/log-analytics-copilot/demo/sme-network-demo.mp4)**
+**[▶ Watch the demo (video)](https://cdn.jsdelivr.net/gh/Ccolina03/sme-agent-network@main/log-analytics-copilot/demo/sme-network-demo.mp4)**
 
 Or run it locally:
 
